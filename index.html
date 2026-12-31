@@ -84,6 +84,8 @@ const EP='https://fra.cloud.appwrite.io/v1', PJ='6b361e7f00370072c133',
       DB='6b361f04002083260a30', TB='6b361f15001b8c7a4e56', BUCKET='receipts';
 // الإيميلات المسموح لها بالدخول للوحة (بيتعبأ من إعدادات المشروع)
 const ADMINS=['alfday2006@gmail.com'];
+// حماية محاولات الدخول (على مستوى المتصفح)
+const MAX_TRIES=5, LOCK_MIN=15;
 let SESS=null, UID='', EMAIL='', FILTER='payment';
 
 const $=id=>document.getElementById(id);
@@ -109,20 +111,40 @@ function saveSession(){
   if(SESS) store.set({sess:SESS,uid:UID,email:EMAIL});
 }
 
+function lockInfo(){
+  try{ const l=JSON.parse(localStorage.getItem('warsha_lock')||'{}');
+    return {n:l.n||0, until:l.until||0};
+  }catch(e){ return {n:0,until:0}; }
+}
+function setLock(v){ localStorage.setItem('warsha_lock', JSON.stringify(v)); }
+
 async function doLogin(){
   const email=$('email').value.trim(), pass=$('pass').value;
   $('lerr').textContent='';
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ $('lerr').textContent='اكتب إيميل صحيح'; return; }
   if(!pass){ $('lerr').textContent='اكتب الباسورد'; return; }
   if(ADMINS.length && !ADMINS.includes(email.toLowerCase())){ $('lerr').textContent='الإيميل ده مش إدمن.'; return; }
+  const lk=lockInfo(), now=Date.now();
+  if(lk.until>now){
+    const m=Math.ceil((lk.until-now)/60000);
+    $('lerr').textContent='قفلنا المحاولات مؤقتاً. جرّب بعد '+m+' دقيقة.';
+    return;
+  }
   try{
     await api('POST','/account/sessions/email',{email,password:pass});
     saveSession();
     const me=await api('GET','/account');
     UID=me.$id; EMAIL=me.email||email;
+    setLock({n:0,until:0});
     enter();
   }catch(e){
-    $('lerr').textContent='الدخول فشل: '+(e.message||'راجع الإيميل والباسورد');
+    const n=(lockInfo().n||0)+1;
+    if(n>=MAX_TRIES){ setLock({n:0, until: Date.now()+LOCK_MIN*60000}); }
+    else { setLock({n, until:0}); }
+    const left=Math.max(0, MAX_TRIES-n);
+    $('lerr').textContent = n>=MAX_TRIES
+      ? 'محاولات كتير. قفلنا الدخول '+LOCK_MIN+' دقيقة.'
+      : 'الدخول فشل. باقي لك '+left+' محاولات.';
   }
 }
 
