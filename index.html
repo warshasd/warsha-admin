@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ورشة — لوحة الإدارة</title>
+<link rel="preconnect" href="https://fonts.gstatic.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--navy:#0B1B3F;--blue:#1D5BFF;--blue50:#EEF3FF;--muted:#6B7A99;--muted2:#94A1B8;--line:#E3E9F4;--bg:#F5F7FC;--ok:#0F9D76;--okbg:#E8F7F2;--danger:#B02B2B;--dangerbg:#FFF0F0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font-family:Cairo,system-ui,sans-serif;color:var(--navy)}
+.wrap{max-width:1080px;margin:0 auto;padding:22px}
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.mark{width:42px;height:42px;border-radius:13px;background:linear-gradient(140deg,#1D5BFF,#0B1B3F);display:grid;place-items:center;color:#fff;font-weight:800}
+h1{font-size:19px;margin:0}
+.sub{font-size:12.5px;color:var(--muted)}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;box-shadow:0 14px 30px -22px rgba(11,27,63,.5)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 6px}
+input{width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:13px;font-family:inherit;font-size:14px;outline:none}
+input:focus{border-color:var(--blue)}
+button{font-family:inherit;border:0;border-radius:13px;padding:12px 16px;font-size:14px;font-weight:700;cursor:pointer}
+.primary{background:var(--blue);color:#fff;width:100%;margin-top:14px}
+.ghost{background:#fff;border:1px solid var(--line);color:var(--navy)}
+.ok{background:var(--ok);color:#fff;flex:1}
+.no{background:var(--dangerbg);color:var(--danger);border:1px solid #f3cfcf;flex:1}
+.pill{font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;border:1px solid}
+.p-payment{color:#8a5b00;background:#fff6e5;border-color:#f3dfb3}
+.p-paid{color:#0f7d5e;background:var(--okbg);border-color:#c6ebdf}
+.p-rejected{color:#b02b2b;background:var(--dangerbg);border-color:#f3cfcf}
+.p-new,.p-working,.p-ready,.p-building{color:#25407a;background:var(--blue50);border-color:#d8e3ff}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.code{font-weight:800;font-size:16px;letter-spacing:.5px}
+.meta{font-size:12.5px;color:var(--muted);line-height:1.9;word-break:break-word}
+.meta b{color:var(--navy)}
+.shot{margin:10px 0;border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#f4f6fb;min-height:90px;display:grid;place-items:center}
+.shot img{width:100%;max-height:320px;object-fit:contain;display:block}
+.miss{font-size:12px;color:var(--muted2);padding:26px}
+.acts{display:flex;gap:8px;margin-top:10px}
+.tabs{display:flex;gap:8px;margin-bottom:14px}
+.tab{padding:9px 16px;border-radius:12px;border:1px solid var(--line);background:#fff;color:var(--muted);font-weight:600;font-size:13px}
+.tab.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.hidden{display:none!important}
+.err{color:var(--danger);font-size:12.5px;margin-top:8px}
+.note{font-size:12.5px;color:var(--muted);margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="mark">و</div>
+    <div>
+      <h1>ورشة — لوحة الإدارة</h1>
+      <div class="sub" id="who">مراجعة طلبات الدفع</div>
+    </div>
+  </div>
+
+  <section id="login" class="card" style="max-width:420px">
+    <div style="font-weight:700;font-size:15px">دخول الإدارة</div>
+    <div class="note">دخول بحساب الإدارة (إيميل وباسورد).</div>
+    <label>الإيميل</label>
+    <input id="email" type="email" dir="ltr" placeholder="name@example.com" autocomplete="username">
+    <label>الباسورد</label>
+    <input id="pass" type="password" dir="ltr" autocomplete="current-password">
+    <button class="primary" id="login-btn">دخول</button>
+    <div class="err" id="lerr"></div>
+  </section>
+
+  <section id="panel" class="hidden">
+    <div class="tabs">
+      <button class="tab on" data-f="payment">بانتظار المراجعة</button>
+      <button class="tab" data-f="all">كل الطلبات</button>
+      <button class="tab ghost" id="refresh" style="margin-inline-start:auto">حدّث</button>
+      <button class="tab ghost" id="out">خروج</button>
+    </div>
+    <div class="grid" id="list"></div>
+    <div class="note hidden" id="empty">ما في طلبات هنا دلوقتي.</div>
+  </section>
+</div>
+
+<script>
+const EP='https://fra.cloud.appwrite.io/v1', PJ='6b361e7f00370072c133',
+      DB='6b361f04002083260a30', TB='6b361f15001b8c7a4e56', BUCKET='receipts';
+// الإيميلات المسموح لها بالدخول للوحة (بيتعبأ من إعدادات المشروع)
+const ADMINS=['alfday2006@gmail.com'];
+let SESS=null, UID='', EMAIL='', FILTER='payment';
+
+const $=id=>document.getElementById(id);
+const store={
+  get(){try{return JSON.parse(localStorage.getItem('warsha_admin')||'{}')}catch(e){return{}}},
+  set(v){localStorage.setItem('warsha_admin',JSON.stringify(v))}
+};
+
+function headers(){return {'X-Appwrite-Project':PJ,'Content-Type':'application/json',
+  ...(SESS?{'Cookie':'a_session_'+PJ+'='+SESS}:{})}}
+
+async function api(method,path,body){
+  const r=await fetch(EP+path,{method,headers:headers(),body:body?JSON.stringify(body):undefined,credentials:'include'});
+  const t=await r.text();
+  const j=t?JSON.parse(t):{};
+  if(!r.ok) throw new Error(j.message||('خطأ '+r.status));
+  return j;
+}
+
+function saveSession(){
+  const m=document.cookie.match(new RegExp('a_session_'+PJ+'=([^;]+)'));
+  if(m) SESS=m[1];
+  if(SESS) store.set({sess:SESS,uid:UID,email:EMAIL});
+}
+
+async function doLogin(){
+  const email=$('email').value.trim(), pass=$('pass').value;
+  $('lerr').textContent='';
+  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ $('lerr').textContent='اكتب إيميل صحيح'; return; }
+  if(!pass){ $('lerr').textContent='اكتب الباسورد'; return; }
+  if(ADMINS.length && !ADMINS.includes(email.toLowerCase())){ $('lerr').textContent='الإيميل ده مش إدمن.'; return; }
+  try{
+    await api('POST','/account/sessions/email',{email,password:pass});
+    saveSession();
+    const me=await api('GET','/account');
+    UID=me.$id; EMAIL=me.email||email;
+    enter();
+  }catch(e){
+    $('lerr').textContent='الدخول فشل: '+(e.message||'راجع الإيميل والباسورد');
+  }
+}
+
+function enter(){
+  $('login').classList.add('hidden');
+  $('panel').classList.remove('hidden');
+  $('who').textContent=EMAIL||'';
+  load();
+}
+
+async function load(){
+  $('list').innerHTML='<div class="card">بنحمّل…</div>';
+  $('empty').classList.add('hidden');
+  const qs=[['orderDesc','$createdAt',null],['limit',null,[50]]];
+  let q='';
+  q+='queries[]='+encodeURIComponent(JSON.stringify({method:'orderDesc',attribute:'$createdAt'}));
+  q+='&queries[]='+encodeURIComponent(JSON.stringify({method:'limit',values:[50]}));
+  if(FILTER==='payment') q+='&queries[]='+encodeURIComponent(JSON.stringify({method:'equal',attribute:'status',values:['payment']}));
+  try{
+    const out=await api('GET','/tablesdb/'+DB+'/tables/'+TB+'/rows?'+q);
+    const rows=out.rows||[];
+    $('list').innerHTML='';
+    if(!rows.length){ $('empty').classList.remove('hidden'); return; }
+    rows.forEach(r=>$('list').appendChild(card(r)));
+  }catch(e){
+    $('list').innerHTML='<div class="card">ما قدرنا نقرأ الطلبات: '+e.message+'</div>';
+  }
+}
+
+const LABEL={new:'جديد',working:'شغال',building:'شغال',ready:'جاهز',payment:'بانتظار المراجعة',paid:'مدفوع',rejected:'مرفوض'};
+
+function card(r){
+  const st=r.status||'new';
+  const el=document.createElement('div'); el.className='card';
+  el.innerHTML='<div class="row"><span class="code">'+(r.code||'—')+'</span>'+
+    '<span class="pill p-'+st+'">'+(LABEL[st]||st)+'</span></div>'+
+    '<div class="meta"><b>الإيميل:</b> '+(r.email||'—')+
+    '<br><b>المبلغ:</b> '+(r.price||'ما اتحدد')+
+    '<br><b>التاريخ:</b> '+(r.$createdAt?new Date(r.$createdAt).toLocaleString('ar'):'—')+
+    (r.features?'<br><b>الخصائص:</b> '+r.features:'')+
+    (r.idea?'<br><b>الفكرة:</b> '+String(r.idea).slice(0,140):'')+'</div>'+
+    '<div class="shot"><div class="miss">بنحمّل صورة الإيصال…</div></div>';
+  const shot=el.querySelector('.shot');
+  const img=new Image();
+  img.onload=()=>{ shot.innerHTML=''; shot.appendChild(img); };
+  img.onerror=()=>{ shot.innerHTML='<div class="miss">ما في صورة إيصال لهذا الطلب.</div>'; };
+  img.src=EP+'/storage/buckets/'+BUCKET+'/files/'+encodeURIComponent(r.code)+'/view?project='+PJ;
+  if(st==='payment'){
+    const acts=document.createElement('div'); acts.className='acts';
+    const ok=document.createElement('button'); ok.className='ok'; ok.textContent='وافق على الدفع';
+    const no=document.createElement('button'); no.className='no'; no.textContent='ارفض';
+    ok.onclick=()=>decide(r,'paid',ok,no); no.onclick=()=>decide(r,'rejected',ok,no);
+    acts.append(ok,no); el.appendChild(acts);
+  }
+  return el;
+}
+
+async function decide(r,verdict,ok,no){
+  ok.disabled=no.disabled=true;
+  try{
+    await api('PATCH','/tablesdb/'+DB+'/tables/'+TB+'/rows/'+r.$id,{data:{status:verdict}});
+    load();
+  }catch(e){
+    ok.disabled=no.disabled=false;
+    ok.textContent='ما ضبط — جرّب تاني';
+  }
+}
+
+$('login-btn').onclick=doLogin;
+$('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
+$('refresh').onclick=load;
+$('out').onclick=()=>{ SESS=null; store.set({}); location.reload(); };
+document.querySelectorAll('.tab[data-f]').forEach(t=>t.onclick=()=>{
+  document.querySelectorAll('.tab[data-f]').forEach(x=>x.classList.remove('on'));
+  t.classList.add('on'); FILTER=t.dataset.f; load();
+});
+
+// استرجاع الجلسة لو موجودة
+(function(){
+  const s=store.get();
+  if(s.sess){ SESS=s.sess; UID=s.uid||''; EMAIL=s.email||''; enter(); }
+})();
+</script>
+</body>
+</html>
