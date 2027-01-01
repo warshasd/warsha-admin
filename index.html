@@ -139,7 +139,15 @@ async function doLogin(){
     UID=me.$id; EMAIL=me.email||email;
     enter();
   }catch(e){
-    $('lerr').textContent='الدخول فشل: '+(e.message||'راجع الإيميل والباسورد');
+    const m=e.message||'';
+    // لو فيه جلسة شغالة بالفعل (مثلاً بعد خروج من غير حذف الجلسة) ندخل بيها على طول
+    if(/session is active|prohibited/i.test(m)){
+      try{
+        const me=await api('GET','/account');
+        UID=me.$id; EMAIL=me.email||email; enter(); return;
+      }catch(e2){}
+    }
+    $('lerr').textContent='الدخول فشل: '+(m||'راجع الإيميل والباسورد');
   }
 }
 
@@ -268,7 +276,7 @@ $('tab-settings').onclick=()=>{
 $('login-btn').onclick=doLogin;
 $('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
 $('refresh').onclick=load;
-$('out').onclick=()=>{ SESS=null; store.set({}); location.reload(); };
+$('out').onclick=async()=>{ try{ await api('DELETE','/account/sessions/current'); }catch(e){} SESS=null; store.set({}); location.reload(); };
 document.querySelectorAll('.tab[data-f]').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab[data-f]').forEach(x=>x.classList.remove('on'));
   $('tab-settings').classList.remove('on');
