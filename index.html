@@ -71,11 +71,26 @@ button{font-family:inherit;border:0;border-radius:13px;padding:12px 16px;font-si
     <div class="tabs">
       <button class="tab on" data-f="payment">بانتظار المراجعة</button>
       <button class="tab" data-f="all">كل الطلبات</button>
+      <button class="tab" id="tab-settings">الإعدادات</button>
       <button class="tab ghost" id="refresh" style="margin-inline-start:auto">حدّث</button>
       <button class="tab ghost" id="out">خروج</button>
     </div>
     <div class="grid" id="list"></div>
     <div class="note hidden" id="empty">ما في طلبات هنا دلوقتي.</div>
+
+    <section id="settings" class="card hidden" style="max-width:480px">
+      <div style="font-weight:700;font-size:15px">الإعدادات</div>
+      <div class="note">السعر اللي بيظهر للعميل في الموقع.</div>
+      <label>السعر (جنيه سوداني)</label>
+      <input id="set-price" type="number" min="0" step="1" inputmode="numeric" dir="ltr" placeholder="2000">
+      <label>العملة</label>
+      <input id="set-currency" type="text" placeholder="جنيه سوداني">
+      <label>ملاحظة تحت المبلغ (اختياري)</label>
+      <input id="set-note" type="text" placeholder="مثلاً: يشمل التعديلات البسيطة">
+      <button class="primary" id="set-save">حفظ الإعدادات</button>
+      <div class="err" id="set-err"></div>
+      <div class="note" id="set-msg"></div>
+    </section>
   </section>
 </div>
 
@@ -84,8 +99,8 @@ const EP='https://fra.cloud.appwrite.io/v1', PJ='6b361e7f00370072c133',
       DB='6b361f04002083260a30', TB='6b361f15001b8c7a4e56', BUCKET='receipts';
 // الإيميلات المسموح لها بالدخول للوحة (بيتعبأ من إعدادات المشروع)
 const ADMINS=['alfday2006@gmail.com'];
-// حماية محاولات الدخول (على مستوى المتصفح)
-const MAX_TRIES=5, LOCK_MIN=15;
+// جدول الإعدادات (صف واحد معرّفه main)
+const SET_TB='settings', SET_ROW='main';
 let SESS=null, UID='', EMAIL='', FILTER='payment';
 
 const $=id=>document.getElementById(id);
@@ -111,40 +126,20 @@ function saveSession(){
   if(SESS) store.set({sess:SESS,uid:UID,email:EMAIL});
 }
 
-function lockInfo(){
-  try{ const l=JSON.parse(localStorage.getItem('warsha_lock')||'{}');
-    return {n:l.n||0, until:l.until||0};
-  }catch(e){ return {n:0,until:0}; }
-}
-function setLock(v){ localStorage.setItem('warsha_lock', JSON.stringify(v)); }
-
 async function doLogin(){
   const email=$('email').value.trim(), pass=$('pass').value;
   $('lerr').textContent='';
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ $('lerr').textContent='اكتب إيميل صحيح'; return; }
   if(!pass){ $('lerr').textContent='اكتب الباسورد'; return; }
   if(ADMINS.length && !ADMINS.includes(email.toLowerCase())){ $('lerr').textContent='الإيميل ده مش إدمن.'; return; }
-  const lk=lockInfo(), now=Date.now();
-  if(lk.until>now){
-    const m=Math.ceil((lk.until-now)/60000);
-    $('lerr').textContent='قفلنا المحاولات مؤقتاً. جرّب بعد '+m+' دقيقة.';
-    return;
-  }
   try{
     await api('POST','/account/sessions/email',{email,password:pass});
     saveSession();
     const me=await api('GET','/account');
     UID=me.$id; EMAIL=me.email||email;
-    setLock({n:0,until:0});
     enter();
   }catch(e){
-    const n=(lockInfo().n||0)+1;
-    if(n>=MAX_TRIES){ setLock({n:0, until: Date.now()+LOCK_MIN*60000}); }
-    else { setLock({n, until:0}); }
-    const left=Math.max(0, MAX_TRIES-n);
-    $('lerr').textContent = n>=MAX_TRIES
-      ? 'محاولات كتير. قفلنا الدخول '+LOCK_MIN+' دقيقة.'
-      : 'الدخول فشل. باقي لك '+left+' محاولات.';
+    $('lerr').textContent='الدخول فشل: '+(e.message||'راجع الإيميل والباسورد');
   }
 }
 
@@ -213,12 +208,72 @@ async function decide(r,verdict,ok,no){
   }
 }
 
+function setErr(t){ $('set-err').textContent=t||''; $('set-msg').textContent=''; }
+function setMsg(t){ $('set-msg').textContent=t||''; $('set-err').textContent=''; }
+
+function fillSettings(d){
+  d = (d && d.data) ? d.data : (d||{});
+  $('set-price').value = (d.price===0||d.price) ? String(d.price) : '';
+  $('set-currency').value = d.currency || '';
+  $('set-note').value = d.price_note || '';
+}
+
+async function loadSettings(){
+  setErr('');
+  $('set-msg').textContent='بنحمّل الإعدادات…';
+  try{
+    const r = await api('GET','/tablesdb/'+DB+'/tables/'+SET_TB+'/rows/'+SET_ROW);
+    fillSettings(r);
+    setMsg(r && (r.price!==undefined || (r.data&&r.data.price!==undefined)) ? 'السعر الحالي محمّل.' : 'ما في قيم محفوظة بعد.');
+  }catch(e){
+    setErr('ما قدرنا نقرأ الإعدادات: '+e.message);
+  }
+}
+
+async function saveSettings(){
+  const raw = $('set-price').value.trim();
+  const n = Number(raw);
+  if(!raw || !isFinite(n) || Math.floor(n)!==n || n<=0){ setErr('اكتب سعر صحيح أكبر من صفر (رقم صحيح).'); return; }
+  const cur = $('set-currency').value.trim() || 'جنيه سوداني';
+  const note = $('set-note').value.trim();
+  const body = {data:{price:n, currency:cur, price_note:note}};
+  const btn = $('set-save'); btn.disabled = true; btn.textContent = 'بنحفظ…'; setErr('');
+  try{
+    await api('PATCH','/tablesdb/'+DB+'/tables/'+SET_TB+'/rows/'+SET_ROW, body);
+    setMsg('تم الحفظ ✓ السعر دلوقتي '+n+' '+cur);
+  }catch(e){
+    if(/not found|404|Row with the requested ID could not be found/i.test(e.message||'')){
+      try{
+        await api('POST','/tablesdb/'+DB+'/tables/'+SET_TB+'/rows',{rowId:SET_ROW, data:body.data});
+        setMsg('تم إنشاء صف الإعدادات ✓ السعر دلوقتي '+n+' '+cur);
+      }catch(e2){ setErr('الحفظ فشل: '+(e2.message||'خطأ غير معروف')); }
+    } else {
+      setErr('الحفظ فشل: '+(e.message||'خطأ غير معروف'));
+    }
+  }finally{
+    btn.disabled = false; btn.textContent = 'حفظ الإعدادات';
+  }
+}
+
+$('set-save').onclick=saveSettings;
+$('set-price').addEventListener('keydown',e=>{ if(e.key==='Enter') saveSettings(); });
+$('tab-settings').onclick=()=>{
+  document.querySelectorAll('.tab[data-f]').forEach(x=>x.classList.remove('on'));
+  $('tab-settings').classList.add('on');
+  $('list').classList.add('hidden'); $('empty').classList.add('hidden');
+  $('settings').classList.remove('hidden');
+  loadSettings();
+};
+
 $('login-btn').onclick=doLogin;
 $('pass').addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); });
 $('refresh').onclick=load;
 $('out').onclick=()=>{ SESS=null; store.set({}); location.reload(); };
 document.querySelectorAll('.tab[data-f]').forEach(t=>t.onclick=()=>{
   document.querySelectorAll('.tab[data-f]').forEach(x=>x.classList.remove('on'));
+  $('tab-settings').classList.remove('on');
+  $('settings').classList.add('hidden');
+  $('list').classList.remove('hidden');
   t.classList.add('on'); FILTER=t.dataset.f; load();
 });
 
